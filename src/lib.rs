@@ -29,7 +29,7 @@ impl<'a, T> Clone for SmartSlice<'a, T> {
 
 impl<'a, T> SmartSlice<'a, T> {
     /// Creates a `SmartSlice` that covers the entire slice `v`.
-    #[inline]
+    #[inline(always)]
     pub const fn new(v: &'a [T]) -> Self {
         Self {
             slice: v,
@@ -43,6 +43,7 @@ impl<'a, T> SmartSlice<'a, T> {
     ///
     /// An empty slice can later be merged with adjacent slices from the same
     /// allocation without panicking.
+    #[inline(always)]
     pub const fn empty_from(v: &'a [T]) -> Self {
         Self {
             slice: v,
@@ -58,7 +59,7 @@ impl<'a, T> SmartSlice<'a, T> {
     /// backing slice the entire content is placed in `left` and `right` is
     /// empty.
     #[inline]
-    pub fn split_at<'b, 'c, 'd: 'b + 'c + 'a>(
+    pub const fn split_at<'b, 'c, 'd: 'b + 'c + 'a>(
         &'d self,
         i: usize,
     ) -> (SmartSlice<'b, T>, SmartSlice<'c, T>) {
@@ -91,10 +92,10 @@ impl<'a, T> SmartSlice<'a, T> {
         )
     }
 
-    /// Returns `true` if this slice has no elements (i.e. `start == end == 0`).
+    /// Returns `true` if this slice has no elements (i.e. `start == end`).
     #[inline(always)]
-    fn is_empty(&self) -> bool {
-        self.start == 0 && self.end == 0
+    pub const fn is_empty(&self) -> bool {
+        self.start == self.end
     }
 
     /// Merges two adjacent sub-slices of the same backing allocation into one.
@@ -112,6 +113,7 @@ impl<'a, T> SmartSlice<'a, T> {
         if !ptr::eq(self.slice, other.slice) {
             panic!("Trying to merge unrelated slices");
         }
+
         if self.is_empty() {
             return *other;
         } else if other.is_empty() {
@@ -136,22 +138,17 @@ impl<'a, T> SmartSlice<'a, T> {
     ///
     /// The returned reference borrows the original backing slice directly and
     /// therefore has lifetime `'a`.
-    #[inline]
+    #[inline(always)]
     pub fn inner(&self) -> &'a [T] {
         &self.slice[self.start..self.end]
     }
 
     /// Creates a new `SmartSlice` over the given range of the backing slice.
     /// The range is relative to the current subslice.
-    #[inline]
-    pub fn subslice(&self, r: Range<usize>) -> SmartSlice<'a, T> {
-        if r.start >= self.end - self.start {
-            panic!("Subslice range start {} out of bound {}", r.start, self.end - self.start);
-        }
-
-        if r.end > self.end - self.start {
-            panic!("Subslice range end {} out of bound {}", r.end, self.end - self.start);
-        }
+    #[inline(always)]
+    pub const fn subslice(&self, r: Range<usize>) -> SmartSlice<'a, T> {
+        assert!(r.start <= self.end - self.start, "Subslice start out of bounds");
+        assert!(r.end <= self.end - self.start, "Subslice end out of bounds");
 
         SmartSlice {
             slice: self.slice,
@@ -162,15 +159,10 @@ impl<'a, T> SmartSlice<'a, T> {
 
     /// Creates a new `SmartSlice` over the given range of the backing slice.
     /// The range is relative to the bounds of the backing slice.
-    #[inline]
-    pub fn clone_subslice(&self, r: Range<usize>) -> SmartSlice<'a, T> {
-        if r.start >= self.slice.len() {
-            panic!("Subslice range start {} out of bound {}", r.start, self.end - self.start);
-        }
-
-        if r.end > self.slice.len() {
-            panic!("Subslice range end {} out of bound {}", r.end, self.end - self.start);
-        }
+    #[inline(always)]
+    pub const fn absolute_subslice(&self, r: Range<usize>) -> SmartSlice<'a, T> {
+        assert!(r.start <= self.slice.len(), "Subslice start out of bounds");
+        assert!(r.end <= self.slice.len(), "Subslice end out of bounds");
 
         SmartSlice {
             slice: self.slice,
@@ -327,15 +319,12 @@ mod tests {
     }
 
     #[test]
-    fn may_clone() {
-        let v = vec![
-            "hello".to_string(),
-            "to".to_string(),
-            "the".to_string(),
-            "world".to_string(),
-        ];
-        let full = SmartSlice::from(v.as_slice());
-        let full2 = full.split_at(2);
-        let d = full2.0 + full2.1;
+    fn test_const_eval() {
+        const _SLICE: &[&str] = &["hello", "to", "the", "world"];
+        const _FULL: SmartSlice<&str> = SmartSlice::new(_SLICE);
+        const _SUBSLICE1: SmartSlice<&str> = _FULL.subslice(1..4);
+        const _SUBSLICE2: SmartSlice<&str> = _SUBSLICE1.absolute_subslice(4..4);
+        const _IS_EMPTY: bool = _SUBSLICE2.is_empty();
+        assert!(_IS_EMPTY)
     }
 }
