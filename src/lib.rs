@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 Sebastian Tilders - All rights reserved
  */
-use std::cmp::min;
+use std::cmp::{max, min};
 use std::fmt::{Debug, Formatter};
 use std::ops::{Add, Index, Range, RangeFull};
 use std::ptr;
@@ -120,12 +120,12 @@ impl<'a, T> SmartSlice<'a, T> {
             return *self;
         }
 
-        let start = min(self.start, other.start);
-        let end = other.end;
-
-        if self.end < other.start {
-            panic!("Try to merge non overlapping slices")
+        if self.start > other.end || other.start > self.end {
+            panic!("Trying to merge disjunctive slices");
         }
+
+        let start = min(self.start, other.start);
+        let end = max(self.end, other.end);
 
         SmartSlice {
             slice: self.slice,
@@ -326,5 +326,47 @@ mod tests {
         const _SUBSLICE2: SmartSlice<&str> = _SUBSLICE1.absolute_subslice(4..4);
         const _IS_EMPTY: bool = _SUBSLICE2.is_empty();
         assert!(_IS_EMPTY)
+    }
+
+    #[test]
+    fn test_full_range_indexing_matches_wrapped_slice() {
+        let v = vec!["hello", "to", "the", "world"];
+        let full = SmartSlice::from(&v as &[&str]);
+        assert_eq!(&full[..], ["hello", "to", "the", "world"]);
+    }
+
+    #[test]
+    fn test_overlapping_range_merging() {
+        let v: &[&str] = &vec!["hello", "to", "the", "world"];
+        let mut full = SmartSlice::from(v);
+        assert_eq!(&full[..], v);
+
+        let subslice_big = full.subslice(1..4);
+        let subslice_small = full.subslice(0..2);
+        assert_eq!(subslice_big.inner(), &["to", "the", "world"]);
+        assert_eq!(subslice_small.inner(), &["hello", "to"]);
+        let mut merged = subslice_big + subslice_small;
+        assert_eq!(merged.inner(), &["hello", "to", "the", "world"]);
+
+        full = SmartSlice::from(v);
+        let subslice_first_right = full.subslice(2..4);
+        let subslice_second_left = full.subslice(0..2);
+        assert_eq!(subslice_first_right.inner(), &["the", "world"]);
+        assert_eq!(subslice_second_left.inner(), &["hello", "to",]);
+        merged = subslice_first_right + subslice_second_left;
+        assert_eq!(merged.inner(), &["hello", "to", "the", "world"]);
+
+        merged = subslice_second_left + subslice_first_right;
+        assert_eq!(merged.inner(), &["hello", "to", "the", "world"]);
+
+        let subslice_same_a = full.subslice(1..4);
+        let subslice_same_b = full.subslice(1..4);
+        assert_eq!(subslice_same_a.inner(), &["to", "the", "world"]);
+        assert_eq!(subslice_same_b.inner(), &["to", "the", "world"]);
+        merged = subslice_same_a + subslice_same_b;
+        assert_eq!(merged.inner(), &["to", "the", "world"]);
+
+        merged = subslice_same_b + subslice_same_a;
+        assert_eq!(merged.inner(), &["to", "the", "world"]);
     }
 }
